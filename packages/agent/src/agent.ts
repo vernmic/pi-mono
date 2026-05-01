@@ -534,7 +534,8 @@ export class Agent {
 
 		const signal = this.activeRun?.abortController.signal;
 		if (!signal) {
-			throw new Error("Agent listener invoked outside active run");
+			console.warn("Agent listener invoked outside active run, ignoring stale event:", event.type);
+			return;
 		}
 		for (const listener of this.listeners) {
 			await listener(event, signal);
