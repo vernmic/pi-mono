@@ -434,9 +434,36 @@ export function getDefaultSessionDir(cwd: string, agentDir: string = getDefaultA
 	return sessionDir;
 }
 
+/** Incremental load cache: avoids re-parsing the entire file on repeated calls */
+const _loadCache = new Map<
+	string,
+	{
+		entries: FileEntry[];
+		fileSize: number;
+	}
+>();
+
 /** Exported for testing */
 export function loadEntriesFromFile(filePath: string): FileEntry[] {
-	if (!existsSync(filePath)) return [];
+	if (!existsSync(filePath)) {
+		_loadCache.delete(filePath);
+		return [];
+	}
+
+	const stat = statSync(filePath);
+	const currentSize = stat.size;
+
+	// Check cache: if file hasn't grown, return cached entries
+	const cached = _loadCache.get(filePath);
+	if (cached && cached.fileSize === currentSize) {
+		return cached.entries;
+	}
+
+	// If file shrank (compaction/reset), do a full reload
+	if (cached && cached.fileSize > currentSize) {
+		_loadCache.delete(filePath);
+		// Fall through to full parse
+	}
 
 	const content = readFileSync(filePath, "utf8");
 	const entries: FileEntry[] = [];
@@ -453,11 +480,18 @@ export function loadEntriesFromFile(filePath: string): FileEntry[] {
 	}
 
 	// Validate session header
-	if (entries.length === 0) return entries;
+	if (entries.length === 0) {
+		_loadCache.delete(filePath);
+		return entries;
+	}
 	const header = entries[0];
 	if (header.type !== "session" || typeof (header as any).id !== "string") {
+		_loadCache.delete(filePath);
 		return [];
 	}
+
+	// Update cache
+	_loadCache.set(filePath, { entries, fileSize: currentSize });
 
 	return entries;
 }
