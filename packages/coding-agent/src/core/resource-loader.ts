@@ -1,4 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { stat as statAsync, access } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import chalk from "chalk";
@@ -354,12 +355,12 @@ export class DefaultResourceLoader implements ResourceLoader {
 		const enabledPrompts = getEnabledPaths(resolvedPaths.prompts);
 		const enabledThemes = getEnabledPaths(resolvedPaths.themes);
 
-		const mapSkillPath = (resource: { path: string; metadata: PathMetadata }): string => {
+		const mapSkillPath = async (resource: { path: string; metadata: PathMetadata }): Promise<string> => {
 			if (resource.metadata.source !== "auto" && resource.metadata.origin !== "package") {
 				return resource.path;
 			}
 			try {
-				const stats = statSync(resource.path);
+				const stats = await statAsync(resource.path);
 				if (!stats.isDirectory()) {
 					return resource.path;
 				}
@@ -367,16 +368,18 @@ export class DefaultResourceLoader implements ResourceLoader {
 				return resource.path;
 			}
 			const skillFile = join(resource.path, "SKILL.md");
-			if (existsSync(skillFile)) {
+			try {
+				await access(skillFile);
 				if (!metadataByPath.has(skillFile)) {
 					metadataByPath.set(skillFile, resource.metadata);
 				}
 				return skillFile;
+			} catch {
+				return resource.path;
 			}
-			return resource.path;
 		};
 
-		const enabledSkills = enabledSkillResources.map(mapSkillPath);
+		const enabledSkills = await Promise.all(enabledSkillResources.map(mapSkillPath));
 
 		// Add CLI paths metadata
 		for (const r of cliExtensionPaths.extensions) {
@@ -411,8 +414,13 @@ export class DefaultResourceLoader implements ResourceLoader {
 			extensionsResult.errors.push({ path: conflict.path, error: conflict.message });
 		}
 
+		// Async path existence checks for diagnostics
+		const pathExists = async (p: string): Promise<boolean> => {
+			try { await access(p); return true; } catch { return false; }
+		};
+
 		for (const p of this.additionalExtensionPaths) {
-			if (isLocalPath(p) && !existsSync(p)) {
+			if (isLocalPath(p) && !(await pathExists(p))) {
 				extensionsResult.errors.push({ path: p, error: `Extension path does not exist: ${p}` });
 			}
 		}
@@ -426,7 +434,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 		this.lastSkillPaths = skillPaths;
 		this.updateSkillsFromPaths(skillPaths, metadataByPath);
 		for (const p of this.additionalSkillPaths) {
-			if (isLocalPath(p) && !existsSync(p) && !this.skillDiagnostics.some((d) => d.path === p)) {
+			if (isLocalPath(p) && !(await pathExists(p)) && !this.skillDiagnostics.some((d) => d.path === p)) {
 				this.skillDiagnostics.push({ type: "error", message: "Skill path does not exist", path: p });
 			}
 		}
@@ -438,7 +446,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 		this.lastPromptPaths = promptPaths;
 		this.updatePromptsFromPaths(promptPaths, metadataByPath);
 		for (const p of this.additionalPromptTemplatePaths) {
-			if (isLocalPath(p) && !existsSync(p) && !this.promptDiagnostics.some((d) => d.path === p)) {
+			if (isLocalPath(p) && !(await pathExists(p)) && !this.promptDiagnostics.some((d) => d.path === p)) {
 				this.promptDiagnostics.push({ type: "error", message: "Prompt template path does not exist", path: p });
 			}
 		}
@@ -450,7 +458,7 @@ export class DefaultResourceLoader implements ResourceLoader {
 		this.lastThemePaths = themePaths;
 		this.updateThemesFromPaths(themePaths, metadataByPath);
 		for (const p of this.additionalThemePaths) {
-			if (!existsSync(p) && !this.themeDiagnostics.some((d) => d.path === p)) {
+			if (!(await pathExists(p)) && !this.themeDiagnostics.some((d) => d.path === p)) {
 				this.themeDiagnostics.push({ type: "error", message: "Theme path does not exist", path: p });
 			}
 		}
