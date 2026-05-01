@@ -151,6 +151,7 @@ export interface DefaultResourceLoaderOptions {
 }
 
 export class DefaultResourceLoader implements ResourceLoader {
+	private static _hasReloaded = false;
 	private cwd: string;
 	private agentDir: string;
 	private settingsManager: SettingsManager;
@@ -320,6 +321,8 @@ export class DefaultResourceLoader implements ResourceLoader {
 	}
 
 	async reload(): Promise<void> {
+		if (DefaultResourceLoader._hasReloaded) return;
+		DefaultResourceLoader._hasReloaded = true;
 		await this.settingsManager.reload();
 		const resolvedPaths = await this.packageManager.resolve();
 		const cliExtensionPaths = await this.packageManager.resolveExtensionSources(this.additionalExtensionPaths, {
