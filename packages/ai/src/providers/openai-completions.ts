@@ -854,12 +854,13 @@ export function convertMessages(
 					(assistantMsg as any).reasoning_details = reasoningDetails;
 				}
 			}
-			// Removed: setting empty reasoning_content on outbound assistant messages
-			// causes 400 errors from DeepSeek on subsequent turns. If reasoning content
-			// exists from a previous response, it is already populated. An empty string
-			// serves no purpose and is rejected by the API.
-			// See: compat.requiresReasoningContentOnAssistantMessages was only true for
-			// DeepSeek, and DeepSeek rejects the empty field on retry.
+			if (
+				compat.requiresReasoningContentOnAssistantMessages &&
+				model.reasoning &&
+				(assistantMsg as { reasoning_content?: string }).reasoning_content === undefined
+			) {
+				(assistantMsg as { reasoning_content?: string }).reasoning_content = "";
+			}
 			// Skip assistant messages that have no content and no tool calls.
 			// Some providers require "either content or tool_calls, but not none".
 			// Other providers also don't accept empty assistant messages.
