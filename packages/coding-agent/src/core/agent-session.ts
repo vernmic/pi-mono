@@ -965,6 +965,15 @@ export class AgentSession {
 	 * @throws Error if no model selected or no API key available (when not streaming)
 	 */
 	async prompt(text: string, options?: PromptOptions): Promise<void> {
+		// --- TOOL PATCH 8: turn lifecycle timing ---
+		const _turnStart = Date.now();
+		try {
+			(global as any).__perfLog?.("process", "turn_start", {
+				text_chars: text?.length,
+				source: options?.source ?? "interactive",
+			});
+		} catch (_) {}
+		// --- END TOOL PATCH 8 ---
 		const expandPromptTemplates = options?.expandPromptTemplates ?? true;
 		const preflightResult = options?.preflightResult;
 		let messages: AgentMessage[] | undefined;
@@ -1097,6 +1106,15 @@ export class AgentSession {
 				this.agent.state.systemPrompt = this._baseSystemPrompt;
 			}
 		} catch (error) {
+			// --- TOOL PATCH 8: turn lifecycle timing (preflight error) ---
+			try {
+				(global as any).__perfLog?.("process", "turn_end", {
+					ms: Date.now() - _turnStart,
+					ok: false,
+					error: (error as Error)?.message?.substring(0, 200),
+				});
+			} catch (_) {}
+			// --- END TOOL PATCH 8 ---
 			preflightResult?.(false);
 			throw error;
 		}
@@ -1108,6 +1126,11 @@ export class AgentSession {
 		preflightResult?.(true);
 		await this.agent.prompt(messages);
 		await this.waitForRetry();
+		// --- TOOL PATCH 8: turn lifecycle timing (success) ---
+		try {
+			(global as any).__perfLog?.("process", "turn_end", { ms: Date.now() - _turnStart, ok: true });
+		} catch (_) {}
+		// --- END TOOL PATCH 8 ---
 	}
 
 	/**

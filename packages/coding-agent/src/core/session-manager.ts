@@ -454,8 +454,19 @@ export function loadEntriesFromFile(filePath: string): FileEntry[] {
 	const currentSize = stat.size;
 
 	// Check cache: if file hasn't grown, return cached entries
+	const _smStart = Date.now();
 	const cached = _loadCache.get(filePath);
 	if (cached && cached.fileSize === currentSize) {
+		// --- TOOL PATCH 6: session-manager cache-hit timing ---
+		try {
+			(global as any).__perfLog?.("process", "session_load_entries", {
+				mode: "cache_hit",
+				entries: cached.entries.length,
+				file_size: currentSize,
+				ms: Date.now() - _smStart,
+			});
+		} catch (_) {}
+		// --- END TOOL PATCH 6 ---
 		return cached.entries;
 	}
 
@@ -492,6 +503,16 @@ export function loadEntriesFromFile(filePath: string): FileEntry[] {
 
 	// Update cache
 	_loadCache.set(filePath, { entries, fileSize: currentSize });
+	// --- TOOL PATCH 6: session-manager full-load timing ---
+	try {
+		(global as any).__perfLog?.("process", "session_load_entries", {
+			mode: "full_load",
+			entries: entries.length,
+			file_size: currentSize,
+			ms: Date.now() - _smStart,
+		});
+	} catch (_) {}
+	// --- END TOOL PATCH 6 ---
 
 	return entries;
 }

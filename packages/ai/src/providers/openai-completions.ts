@@ -116,6 +116,12 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 	const stream = new AssistantMessageEventStream();
 
 	(async () => {
+		// --- TOOL PATCH 7: LLM round-trip timing ---
+		const _llmStart = Date.now();
+		try {
+			(global as any).__perfLog?.("process", "llm_request_start", { provider: model.provider, model: model.id });
+		} catch (_) {}
+		// --- END TOOL PATCH 7 ---
 		const output: AssistantMessage = {
 			role: "assistant",
 			content: [],
@@ -377,6 +383,17 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 				throw new Error(output.errorMessage || "Provider returned an error stop reason");
 			}
 
+			// --- TOOL PATCH 7: LLM round-trip timing (success) ---
+			try {
+				(global as any).__perfLog?.("process", "llm_response_end", {
+					ms: Date.now() - _llmStart,
+					stop_reason: output.stopReason,
+					in_tok: output.usage?.input,
+					out_tok: output.usage?.output,
+					total_tok: output.usage?.totalTokens,
+				});
+			} catch (_) {}
+			// --- END TOOL PATCH 7 ---
 			stream.push({ type: "done", reason: output.stopReason, message: output });
 			stream.end();
 		} catch (error) {
@@ -391,6 +408,15 @@ export const streamOpenAICompletions: StreamFunction<"openai-completions", OpenA
 			// Some providers via OpenRouter give additional information in this field.
 			const rawMetadata = (error as any)?.error?.metadata?.raw;
 			if (rawMetadata) output.errorMessage += `\n${rawMetadata}`;
+			// --- TOOL PATCH 7: LLM round-trip timing (error) ---
+			try {
+				(global as any).__perfLog?.("process", "llm_response_end", {
+					ms: Date.now() - _llmStart,
+					stop_reason: output.stopReason,
+					error: output.errorMessage?.substring(0, 200),
+				});
+			} catch (_) {}
+			// --- END TOOL PATCH 7 ---
 			stream.push({ type: "error", reason: output.stopReason, error: output });
 			stream.end();
 		}

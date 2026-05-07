@@ -1,5 +1,5 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { stat as statAsync, access } from "node:fs/promises";
+import { access, stat as statAsync } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join, resolve, sep } from "node:path";
 import chalk from "chalk";
@@ -152,7 +152,9 @@ export interface DefaultResourceLoaderOptions {
 }
 
 export class DefaultResourceLoader implements ResourceLoader {
+	// --- TOOL PATCH 3: process-level reload guard ---
 	private static _hasReloaded = false;
+	// --- END TOOL PATCH 3 ---
 	private cwd: string;
 	private agentDir: string;
 	private settingsManager: SettingsManager;
@@ -322,8 +324,21 @@ export class DefaultResourceLoader implements ResourceLoader {
 	}
 
 	async reload(): Promise<void> {
-		if (DefaultResourceLoader._hasReloaded) return;
+		// --- TOOL PATCH 3: reload guard ---
+		if (DefaultResourceLoader._hasReloaded) {
+			try {
+				(global as any).__perfLog?.("process", "resource_loader_reload", { ms: 0, skipped: true });
+			} catch (_) {}
+			return;
+		}
 		DefaultResourceLoader._hasReloaded = true;
+		// --- END TOOL PATCH 3 ---
+		// --- TOOL PATCH 5: resource-loader timing ---
+		const _rlStart = Date.now();
+		try {
+			(global as any).__perfLog?.("process", "resource_loader_reload_start", {});
+		} catch (_) {}
+		// --- END TOOL PATCH 5 ---
 		await this.settingsManager.reload();
 		const resolvedPaths = await this.packageManager.resolve();
 		const cliExtensionPaths = await this.packageManager.resolveExtensionSources(this.additionalExtensionPaths, {
@@ -416,7 +431,12 @@ export class DefaultResourceLoader implements ResourceLoader {
 
 		// Async path existence checks for diagnostics
 		const pathExists = async (p: string): Promise<boolean> => {
-			try { await access(p); return true; } catch { return false; }
+			try {
+				await access(p);
+				return true;
+			} catch {
+				return false;
+			}
 		};
 
 		for (const p of this.additionalExtensionPaths) {
@@ -484,6 +504,14 @@ export class DefaultResourceLoader implements ResourceLoader {
 		this.appendSystemPrompt = this.appendSystemPromptOverride
 			? this.appendSystemPromptOverride(baseAppend)
 			: baseAppend;
+		// --- TOOL PATCH 5: resource-loader timing end ---
+		try {
+			(global as any).__perfLog?.("process", "resource_loader_reload", {
+				ms: Date.now() - _rlStart,
+				skipped: false,
+			});
+		} catch (_) {}
+		// --- END TOOL PATCH 5 ---
 	}
 
 	private normalizeExtensionPaths(
